@@ -10,7 +10,7 @@
 ![FA4](https://img.shields.io/badge/Knowledge-FA4%20%7C%20RAG-FF6B6B)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**仓库导航**：[业务调研与方案文档](#一项目背景) · [角色权限](#三rbac) · [FA4 知识结构](#四fa4-五层知识结构) · [系统架构](#五系统架构) · [快速开始](#七快速开始) · [接口一览](#八接口一览) · [安全设计](#九数据红线与安全设计)
+**仓库导航**：[业务调研与方案文档](#一项目背景) · [角色权限](#三rbac) · [FA4 知识结构](#四fa4-五层知识结构) · [系统架构](#五系统架构) · [快速开始](#七快速开始) · [接口一览](#八接口一览) · [安全设计](#九数据红线与安全设计) · [部署说明](#十四部署说明) · [架构文档](./docs/ARCHITECTURE.md) · [验证记录](./docs/test-output.txt)
 
 ---
 
@@ -114,19 +114,22 @@ flowchart TB
 ## 七、快速开始
 
 ```bash
-# 1. 安装依赖
-pip install fastapi uvicorn pyyaml PyJWT httpx
-
-# 2. 进入代码目录
+# 1. 进入代码目录
 cd 连锁巡店与运营改进技术方案代码
+
+# 2. 安装依赖（依赖锁在 requirements.txt）
+pip install -r requirements.txt
 
 # 3. 自测（27 项断言，无需先启动服务）
 python verify_single.py
 
 # 4. 启动服务
 python inspect_agent.py
-# → http://127.0.0.1:8301/health
+# → 健康检查 http://127.0.0.1:8301/health
+# → 接口文档 http://127.0.0.1:8301/docs
 ```
+
+运行环境：Python 3.11+（实测 3.13.14）。整套依赖只有 4 个运行包 + 1 个自测包，无编译型组件，Windows / macOS / Linux 均可直接跑。
 
 配置可选：同目录的 `config.yaml` 会覆盖内置默认值，删掉也能跑。密钥支持环境变量注入：
 
@@ -207,8 +210,14 @@ curl -s -X POST http://127.0.0.1:8301/agent/query \
 ├── 连锁巡店与运营改进技术方案代码/          # 可运行代码
 │   ├── inspect_agent.py                    # 全部逻辑：配置/鉴权/RBAC/RAG/Hermes/路由
 │   ├── config.yaml                         # 可选配置（端口、权限矩阵、LLM 地址）
+│   ├── requirements.txt                    # 依赖清单（含自测用 httpx）
 │   ├── verify_single.py                    # 27 项端到端断言
-│   └── logs/audit.jsonl                    # 运行时自动生成
+│   └── logs/audit.jsonl                    # 运行时自动生成（已 gitignore）
+│
+├── docs/                                    # 架构与验证证据
+│   ├── ARCHITECTURE.md                      # 分层图、数据模型、权限矩阵、设计取舍
+│   ├── openapi.json                         # 由 app.openapi() 导出的接口契约
+│   └── test-output.txt                      # 27 项断言实跑输出（含环境与时间）
 │
 ├── 连锁巡店与运营改进-现场调研报告.md        # 角色访谈与现状流程还原
 ├── 连锁巡店与运营改进-业务挖掘报告.md        # 业务机会、基线与立项决策链
@@ -223,6 +232,9 @@ curl -s -X POST http://127.0.0.1:8301/agent/query \
 ├── 练5_客户ROI一页纸.csv
 ├── 练6_正式报价单.csv
 ├── 项目一页纸（简介）.csv
+│
+├── LICENSE                                  # MIT
+├── .gitignore                               # 排除缓存、日志、虚拟环境
 └── README.md
 ```
 
@@ -269,10 +281,73 @@ hermes:
 
 ---
 
-## 十四、免责声明
+## 十四、部署说明
+
+代码是标准 ASGI 应用，任何支持 Python 的容器/云主机都能跑。推荐两种：
+
+### 方式 A：Render（GitHub 直连，最省事）
+
+1. New → Web Service → 选择本仓库
+2. Root Directory 填 `连锁巡店与运营改进技术方案代码`
+3. Build Command：`pip install -r requirements.txt`
+4. Start Command：`uvicorn inspect_agent:app --host 0.0.0.0 --port $PORT`
+5. 环境变量：`INSPECT_JWT_SECRET=<随机长字符串>`（不要在部署平台沿用演示密钥）
+
+### 方式 B：Railway / 任意 VPS
+
+```bash
+pip install -r requirements.txt
+uvicorn inspect_agent:app --host 0.0.0.0 --port 8301
+```
+
+> 注意：`inspect_agent.py` 直接运行时监听 `127.0.0.1:8301`，云端部署请用上面的 `uvicorn` 命令把 host 绑到 `0.0.0.0` 并读取平台注入的 `$PORT`。
+
+### 部署自检（部署完立刻验证）
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://<你的域名>/health   # 期望 200
+curl -s https://<你的域名>/health                                     # 期望 {"ok":true,...}
+```
+
+> 课程/评审场景的硬要求：必须是**公网可打开的 https 地址**；`trycloudflare` 临时隧道、`file:///`、`127.0.0.1` 都不算部署，免费实例当天休眠导致超时也会被判为失效。
+
+---
+
+## 十五、已知局限与常见问题
+
+### 已知局限
+
+| 局限 | 影响 | 后续动作 |
+|---|---|---|
+| 默认嵌入是哈希向量（字面重合），非神经语义 | 换个说法就可能召不回来 | 切 `rag.embedding.provider: api` 或接本地 Ollama 嵌入 |
+| 默认 `llm.provider: none`，走规则式拆解 | 只识别关键词意图，不能处理复杂复合问题 | 配 `openai_compatible` 指向 Ollama / 云端模型 |
+| 数据在内存，重启回种子 | 演示够用，不能当生产库 | 换 SQLite/PostgreSQL 仓储 |
+| 严重度定级只给建议，不做最终裁定 | 符合业务红线，但需要人工在环 | 保留，属设计约束而非缺陷 |
+| 单文件约 1100 行 | 功能继续增长会难维护 | 按第 3 节模块拆包 |
+
+### 常见问题
+
+**Q：启动报 `ModuleNotFoundError: fastapi`？**
+A：`pip install -r requirements.txt`；确认装依赖的解释器与运行时是同一个。
+
+**Q：端口 8301 被占用？**
+A：改 `config.yaml` 的 `server.port`，或临时 `uvicorn inspect_agent:app --port 8311`。
+
+**Q：登录返回 401，账号口令没错？**
+A：口令散列包含服务端密钥；若换过 `INSPECT_JWT_SECRET`，已签发的令牌与内存里的散列都会变，重启进程重登即可。
+
+**Q：为什么查不到某家门店的资料？**
+A：这是权限过滤生效。督导只见 JWT 中 `store_ids` 内的门店，店长只见本店；越权记录与不存在记录统一返回 404，不暴露存在性。
+
+**Q：换机器后 `git push` 报 `CRYPT_E_NO_REVOCATION_CHECK`？**
+A：Windows schannel 无法校验证书吊销链，可临时 `git -c http.schannelCheckRevoke=false push`，或改用 OpenSSL 后端。
+
+---
+
+## 十六、免责声明
 
 仓库内门店、人员、评分与证据编号均为**合成数据**，用于方法演示，不代表任何真实企业授权、业务执行或客户验收结果。涉及食品安全合格认定、加盟商处罚等判定，必须由具备权限的人员完成，系统仅提供辅助建议。
 
 ## License
 
-MIT
+[MIT](./LICENSE) © 2026 Qcycls
