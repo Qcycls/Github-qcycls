@@ -1,0 +1,65 @@
+# =====================================================================
+# 单文件版配置：与 inspect_agent.py 同目录，缺失时使用代码内默认配置
+# 硬约束：密钥、模型地址只允许出现在本文件或环境变量中
+# =====================================================================
+app:
+  name: inspection-agent-single        # 应用名称
+  env: dev                             # 运行环境
+
+server:
+  host: 127.0.0.1                      # 监听地址
+  port: 8301                           # 监听端口（与多层版 8300 区分，可并存）
+
+security:
+  jwt_secret: "CHANGE_ME_DEMO_SECRET_REPLACE_IN_PROD"  # JWT 签名密钥（生产必须替换，可用环境变量 INSPECT_JWT_SECRET 覆盖）
+  jwt_algorithm: HS256                 # 签名算法
+  token_expire_minutes: 480            # 令牌有效期（分钟）
+
+# RBAC 权限矩阵：角色 -> 权限编码列表（唯一权限依据）
+rbac:
+  roles:
+    admin:                             # 管理员
+      - kb.manage                      # 知识库维护
+      - role.assign                    # 角色配置
+      - audit.view                     # 审计查看
+      - inspection.view_all            # 全门店数据
+      - standard.modify                # 修改评分标准
+      - rag.search                     # RAG 检索
+      - agent.chat                     # 智能体对话
+      - report.generate                # 生成报告
+    hq_ops:                            # 总部运营
+      - inspection.view_all            # 全门店数据
+      - standard.modify                # 修改评分标准
+      - task.assign                    # 下发任务
+      - report.generate                # 生成报告
+      - rag.search                     # RAG 检索
+      - agent.chat                     # 智能体对话
+    supervisor:                        # 区域督导
+      - inspection.view_region         # 片区数据
+      - inspection.score               # 巡店打分
+      - evidence.upload                # 上传证据
+      - rectification.track            # 整改跟踪
+      - rag.search                     # RAG 检索
+      - agent.chat                     # 智能体对话
+      - report.generate                # 生成片区报告
+    store_manager:                     # 门店负责人
+      - inspection.view_own            # 仅本店数据
+      - rectification.submit           # 提交整改回执
+      - rag.search                     # RAG 检索（仍受门店过滤）
+      - agent.chat                     # 智能体对话
+
+rag:
+  embedding:
+    dim: 256                           # 哈希嵌入维度
+  retrieval:
+    top_k: 5                           # 默认召回条数
+    min_score: 0.0                     # 最低相似度阈值（0=不过滤）
+
+hermes:
+  llm:
+    provider: none                     # none=离线规则式；openai_compatible=外部LLM
+    base_url: ""                       # LLM 地址（禁止写死）
+    api_key_env: LLM_API_KEY           # 密钥所在环境变量名
+    model: ""                          # 模型名
+  memory:
+    max_turns: 20                      # 会话记忆最大轮数
